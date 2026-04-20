@@ -1,0 +1,1523 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Asymetrix — Portfolio Analytics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@300;400;500&family=IBM+Plex+Serif:wght@300;400&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #FAFAF7; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+    #root { min-height: 100vh; }
+    #loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #loading h1 {
+      font-family: 'IBM Plex Serif', Georgia, serif;
+      font-weight: 300;
+      font-size: 48px;
+      color: #0B1F3A;
+      margin: 0;
+    }
+    #loading p {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #6B7280;
+      margin: 0;
+    }
+  </style>
+
+  <!-- React 18 + ReactDOM 18 -->
+  <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+
+  <!-- Recharts with its peer deps (prop-types) -->
+  <script crossorigin src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+  <script crossorigin src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+
+  <!-- SheetJS for Excel export -->
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <!-- Babel for in-browser JSX transform -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root">
+    <div id="loading">
+      <h1>Asymetrix</h1>
+      <p>Loading</p>
+    </div>
+  </div>
+
+  <script type="text/babel" data-presets="react">
+// Pull React hooks and Recharts components from globals loaded via CDN.
+const { useState, useMemo } = React;
+const {
+  LineChart, Line, XAxis, YAxis, CartesianGrid,
+  Tooltip, Legend, ResponsiveContainer,
+} = Recharts;
+
+
+// ---------- SAMPLE DATA ----------
+
+// Institutional benchmark universe. Tickers are Bloomberg format.
+// Grouped for the setup dropdown; in production this list lives in config
+// and is loaded from the Risk Market Data connector.
+const BENCHMARKS = [
+  {
+    group: 'US Equity',
+    items: [
+      { ticker: 'SPX Index', name: 'S&P 500 (Price Return)' },
+      { ticker: 'SPXT Index', name: 'S&P 500 (Total Return)' },
+      { ticker: 'NDX Index', name: 'Nasdaq 100 (Price Return)' },
+      { ticker: 'XNDX Index', name: 'Nasdaq 100 (Total Return)' },
+      { ticker: 'RTY Index', name: 'Russell 2000 (Price Return)' },
+      { ticker: 'RU20INTR Index', name: 'Russell 2000 (Total Return)' },
+      { ticker: 'INDU Index', name: 'Dow Jones Industrial Average' },
+    ],
+  },
+  {
+    group: 'Global Equity',
+    items: [
+      { ticker: 'GDDLWI Index', name: 'MSCI World (Net Total Return USD)' },
+      { ticker: 'GDUEACWF Index', name: 'MSCI ACWI (Net Total Return USD)' },
+      { ticker: 'GDUEEGF Index', name: 'MSCI Emerging Markets (Net Total Return USD)' },
+      { ticker: 'GDDUEAFE Index', name: 'MSCI EAFE (Net Total Return USD)' },
+      { ticker: 'SX5E Index', name: 'Euro Stoxx 50 (Price Return)' },
+      { ticker: 'SX5T Index', name: 'Euro Stoxx 50 (Total Return)' },
+      { ticker: 'UKX Index', name: 'FTSE 100 (Price Return)' },
+      { ticker: 'NKY Index', name: 'Nikkei 225 (Price Return)' },
+    ],
+  },
+  {
+    group: 'Credit — High Yield',
+    items: [
+      { ticker: 'LF98TRUU Index', name: 'Bloomberg US Corporate High Yield (TR)' },
+      { ticker: 'LG30TRUU Index', name: 'Bloomberg Global High Yield (TR)' },
+      { ticker: 'HUC0 Index', name: 'ICE BofA US High Yield (TR)' },
+      { ticker: 'HW00 Index', name: 'ICE BofA Global High Yield (TR)' },
+      { ticker: 'CDLI Index', name: 'Morningstar LSTA US Leveraged Loan Index' },
+    ],
+  },
+  {
+    group: 'Credit — Investment Grade',
+    items: [
+      { ticker: 'LBUSTRUU Index', name: 'Bloomberg US Aggregate (TR)' },
+      { ticker: 'LUACTRUU Index', name: 'Bloomberg US Corporate (TR)' },
+      { ticker: 'LEGATRUU Index', name: 'Bloomberg Global Aggregate (TR)' },
+      { ticker: 'LUCRTRUU Index', name: 'Bloomberg US Credit (TR)' },
+    ],
+  },
+  {
+    group: 'Rates & Macro',
+    items: [
+      { ticker: 'USGG2YR Index', name: 'US 2Y Treasury Yield' },
+      { ticker: 'USGG10YR Index', name: 'US 10Y Treasury Yield' },
+      { ticker: 'USGG30YR Index', name: 'US 30Y Treasury Yield' },
+      { ticker: 'DXY Curncy', name: 'US Dollar Index (DXY)' },
+      { ticker: 'VIX Index', name: 'CBOE Volatility Index (VIX)' },
+    ],
+  },
+  {
+    group: 'Convertibles & Other',
+    items: [
+      { ticker: 'VXA0 Index', name: 'ICE BofA US Convertibles (TR)' },
+      { ticker: 'BCOMTR Index', name: 'Bloomberg Commodity (TR)' },
+      { ticker: 'XAU Curncy', name: 'Gold Spot (USD/oz)' },
+    ],
+  },
+  {
+    group: 'Hedge Fund',
+    items: [
+      { ticker: 'HFRXGL Index', name: 'HFRX Global Hedge Fund Index' },
+      { ticker: 'HFRXEH Index', name: 'HFRX Equity Hedge' },
+      { ticker: 'HFRXM Index', name: 'HFRX Macro/CTA' },
+      { ticker: 'HFRXED Index', name: 'HFRX Event Driven' },
+      { ticker: 'HFRXRV Index', name: 'HFRX Relative Value Arbitrage' },
+    ],
+  },
+];
+
+// Flatten for lookup by ticker
+const BENCHMARK_BY_TICKER = Object.fromEntries(
+  BENCHMARKS.flatMap(g => g.items.map(item => [item.ticker, { ...item, group: g.group }]))
+);
+
+// Short label for use inside table rows. Keeps strings compact:
+//   "S&P 500 (Total Return)"              -> "S&P 500 TR"
+//   "S&P 500 (Price Return)"              -> "S&P 500 PR"
+//   "MSCI World (Net Total Return USD)"   -> "MSCI World NTR"
+//   "Bloomberg US Corporate High Yield (TR)" -> "Bloomberg US Corp HY TR"
+const getBenchmarkShortName = (ticker) => {
+  if (!ticker) return 'Benchmark';
+  const entry = BENCHMARK_BY_TICKER[ticker];
+  if (!entry) return ticker;
+
+  let label = entry.name;
+  // Collapse common return-convention suffixes
+  label = label
+    .replace(/\(Net Total Return USD\)/i, 'NTR')
+    .replace(/\(Net Total Return\)/i, 'NTR')
+    .replace(/\(Total Return\)/i, 'TR')
+    .replace(/\(Price Return\)/i, 'PR')
+    .replace(/\(TR\)/i, 'TR')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Shorten a few verbose names
+  label = label
+    .replace(/^Bloomberg US Corporate High Yield/i, 'Bloomberg US Corp HY')
+    .replace(/^Bloomberg Global High Yield/i, 'Bloomberg Global HY')
+    .replace(/^ICE BofA US High Yield/i, 'ICE BofA US HY')
+    .replace(/^ICE BofA Global High Yield/i, 'ICE BofA Global HY')
+    .replace(/^ICE BofA US Convertibles/i, 'ICE BofA US Convertibles')
+    .replace(/^Morningstar LSTA US Leveraged Loan Index/i, 'LSTA Lev Loan');
+  return label;
+};
+
+// Generated monthly returns for a fictional fund starting Jan 2016
+// Returns are in decimal form (0.0125 = 1.25%)
+const generateSampleReturns = (seed, drift, vol, count) => {
+  let s = seed;
+  const rand = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+  const normal = () => {
+    const u1 = rand() || 0.0001;
+    const u2 = rand() || 0.0001;
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  };
+  const out = [];
+  const start = new Date(2016, 0, 31);
+  for (let i = 0; i < count; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth() + i + 1, 0);
+    out.push({
+      date: d.toISOString().slice(0, 10),
+      return: drift + vol * normal(),
+    });
+  }
+  return out;
+};
+
+const SAMPLE_PORTFOLIO = generateSampleReturns(42, 0.009, 0.025, 120); // ~10 years, 10.8% ann, ~8.7% vol
+const SAMPLE_BENCHMARK = generateSampleReturns(17, 0.007, 0.042, 120); // more vol, lower drift
+
+// ---------- ANALYTICS (the /lib/analytics/ module from the spec) ----------
+const annualize = (monthlyMean) => Math.pow(1 + monthlyMean, 12) - 1;
+const annualizeVol = (monthlyStdev) => monthlyStdev * Math.sqrt(12);
+
+const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+const stdev = (arr) => {
+  if (arr.length < 2) return 0;
+  const m = mean(arr);
+  return Math.sqrt(arr.reduce((a, b) => a + (b - m) ** 2, 0) / (arr.length - 1));
+};
+
+const geomMean = (returns) => {
+  if (returns.length === 0) return 0;
+  const product = returns.reduce((acc, r) => acc * (1 + r), 1);
+  return Math.pow(product, 1 / returns.length) - 1;
+};
+
+const covariance = (a, b) => {
+  const ma = mean(a), mb = mean(b);
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += (a[i] - ma) * (b[i] - mb);
+  return sum / (a.length - 1);
+};
+
+const correlation = (a, b) => {
+  const sa = stdev(a), sb = stdev(b);
+  if (sa === 0 || sb === 0) return 0;
+  return covariance(a, b) / (sa * sb);
+};
+
+// Assumption per spec: 3m T-bill ~ 4.5% annualized for MVP (configurable)
+const RISK_FREE_ANNUAL = 0.045;
+const RF_MONTHLY = Math.pow(1 + RISK_FREE_ANNUAL, 1 / 12) - 1;
+
+const computeMetrics = (portReturns, benchReturns, minMonths = {}) => {
+  const n = portReturns.length;
+  if (n === 0) return {};
+
+  const pValues = portReturns.map(r => r.return);
+  const bValues = benchReturns.map(r => r.return);
+
+  const pGeom = geomMean(pValues);
+  const bGeom = geomMean(bValues);
+  const pAnn = annualize(pGeom);
+  const bAnn = annualize(bGeom);
+
+  const pVolAnn = n >= 12 ? annualizeVol(stdev(pValues)) : null;
+  const bVolAnn = n >= 12 ? annualizeVol(stdev(bValues)) : null;
+
+  const downsideReturns = pValues.map(r => Math.min(r, 0));
+  const downsideDev = n >= 24 ? annualizeVol(stdev(downsideReturns.filter(r => r < 0))) : null;
+
+  const activeReturns = pValues.map((r, i) => r - bValues[i]);
+  const trackingError = n >= 12 ? annualizeVol(stdev(activeReturns)) : null;
+  const volRatio = n >= 12 && bVolAnn ? pVolAnn / bVolAnn : null;
+
+  const upMonths = pValues.filter(r => r > 0).length / n;
+
+  // Capture ratios
+  const upBenchIdx = bValues.map((b, i) => b > 0 ? i : -1).filter(i => i >= 0);
+  const downBenchIdx = bValues.map((b, i) => b < 0 ? i : -1).filter(i => i >= 0);
+  const upCapture = upBenchIdx.length > 0
+    ? mean(upBenchIdx.map(i => pValues[i])) / mean(upBenchIdx.map(i => bValues[i]))
+    : null;
+  const downCapture = downBenchIdx.length > 0
+    ? mean(downBenchIdx.map(i => pValues[i])) / mean(downBenchIdx.map(i => bValues[i]))
+    : null;
+
+  const beta = n >= 12 ? covariance(pValues, bValues) / Math.pow(stdev(bValues), 2) : null;
+  const corr = n >= 12 ? correlation(pValues, bValues) : null;
+
+  const sharpe = pVolAnn ? (pAnn - RISK_FREE_ANNUAL) / pVolAnn : null;
+  const sortino = downsideDev ? (pAnn - 0) / downsideDev : null;
+  const treynor = beta && beta > 0 ? (pAnn - RISK_FREE_ANNUAL) / beta : null;
+  const infoRatio = trackingError ? (pAnn - bAnn) / trackingError : null;
+
+  return {
+    annReturn: pAnn,
+    annExcess: pAnn - bAnn,
+    annBenchReturn: bAnn,
+    annVol: pVolAnn,
+    downsideDev,
+    trackingError,
+    volRatio,
+    upMonths,
+    upCapture,
+    downCapture,
+    beta,
+    corr,
+    sharpe,
+    sortino,
+    treynor,
+    infoRatio,
+  };
+};
+
+// ---------- FORMATTING ----------
+const fmtPct = (v) => v == null ? '—' : `${(v * 100).toFixed(2)}%`;
+const fmtRatio = (v) => v == null ? '—' : v.toFixed(2);
+const fmtCapture = (v) => v == null ? '—' : `${(v * 100).toFixed(1)}%`;
+
+// ---------- WINDOW HELPERS ----------
+const sliceLastN = (arr, nMonths) => arr.slice(-nMonths);
+
+const getRollingWindowData = (returns, benchmark, windowMonths) => {
+  if (returns.length < windowMonths) return { port: [], bench: [] };
+  return {
+    port: sliceLastN(returns, windowMonths),
+    bench: sliceLastN(benchmark, windowMonths),
+  };
+};
+
+const getCalendarYearData = (returns, benchmark, year) => {
+  const port = returns.filter(r => r.date.startsWith(String(year)));
+  const bench = benchmark.filter(r => r.date.startsWith(String(year)));
+  return { port, bench };
+};
+
+const getLTDData = (returns, benchmark) => ({ port: returns, bench: benchmark });
+
+// ---------- EXPORT HELPERS ----------
+// Build a 2D array (rows of cells) from the same row/column definitions used to render
+// the table, so exported files match exactly what the user sees.
+//
+// Numeric values are exported as raw numbers (not formatted strings) so they remain
+// usable in Excel formulas. Percentages are exported as decimals (0.0825 not 8.25%)
+// with an applied cell format in xlsx.
+
+const buildExportRows = (title, columns, rows, getData) => {
+  const out = [];
+  out.push([title]);
+  out.push([]); // spacer
+  out.push(['Metric', ...columns.map(c => c.label)]);
+
+  rows.forEach(row => {
+    if (row.section) {
+      out.push([row.section.toUpperCase()]);
+    } else {
+      const cells = [row.label];
+      columns.forEach(c => {
+        const v = getData(row.key, c.key);
+        cells.push(v == null ? '' : v);
+      });
+      out.push(cells);
+    }
+  });
+  return out;
+};
+
+const triggerDownload = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
+const exportCSV = (portfolioName, sections) => {
+  // sections: array of { title, columns, rows, getData }
+  const lines = [];
+
+  sections.forEach((section, idx) => {
+    if (idx > 0) lines.push(''); // blank line between tables
+
+    const rows = buildExportRows(section.title, section.columns, section.rows, section.getData);
+    rows.forEach(r => {
+      const escaped = r.map(cell => {
+        if (cell == null || cell === '') return '';
+        const s = typeof cell === 'number' ? String(cell) : String(cell);
+        // Escape quotes and commas
+        if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+          return `"${s.replace(/"/g, '""')}"`;
+        }
+        return s;
+      });
+      lines.push(escaped.join(','));
+    });
+  });
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerDownload(blob, `Asymetrix_${portfolioName.replace(/\s+/g, '_')}_${stamp}.csv`);
+};
+
+const exportXLSX = (portfolioName, sections) => {
+  const wb = XLSX.utils.book_new();
+
+  sections.forEach(section => {
+    const aoa = buildExportRows(section.title, section.columns, section.rows, section.getData);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+    // Column widths
+    ws['!cols'] = [{ wch: 30 }, ...section.columns.map(() => ({ wch: 12 }))];
+
+    // Apply cell formatting. Rows: 0 is title, 1 is blank, 2 is header, 3+ is data.
+    // We map each data row back to its format type so numbers display correctly.
+    const dataRows = section.rows;
+    let xlsxRowIdx = 3; // after title, spacer, header
+    dataRows.forEach(row => {
+      if (row.section) {
+        xlsxRowIdx++;
+        return;
+      }
+      // For each value column, apply format
+      section.columns.forEach((_, colIdx) => {
+        const cellRef = XLSX.utils.encode_cell({ r: xlsxRowIdx, c: colIdx + 1 });
+        const cell = ws[cellRef];
+        if (!cell) return;
+
+        // Format based on the metric's format function
+        if (row.format === fmtPct) {
+          cell.z = '0.00%';
+        } else if (row.format === fmtCapture) {
+          cell.z = '0.0%';
+        } else if (row.format === fmtRatio) {
+          cell.z = '0.00';
+        }
+      });
+      xlsxRowIdx++;
+    });
+
+    // Sheet name must be <=31 chars, no special chars
+    const sheetName = section.title.replace(/[^\w\s]/g, '').substring(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  });
+
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([wbout], { type: 'application/octet-stream' });
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerDownload(blob, `Asymetrix_${portfolioName.replace(/\s+/g, '_')}_${stamp}.xlsx`);
+};
+
+// ---------- COMPONENTS ----------
+
+const Landing = ({ onStart }) => (
+  <div style={{
+    minHeight: '100vh',
+    background: '#FFFFFF',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontFamily: "'IBM Plex Serif', Georgia, serif",
+  }}>
+    <h1 style={{
+      fontSize: '72px',
+      fontWeight: 300,
+      letterSpacing: '-0.02em',
+      color: '#0B1F3A',
+      margin: 0,
+      marginBottom: '8px',
+    }}>
+      Asymetrix
+    </h1>
+    <p style={{
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      letterSpacing: '0.15em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+      marginBottom: '48px',
+    }}>
+      Portfolio Analytics
+    </p>
+    <button
+      onClick={onStart}
+      style={{
+        padding: '14px 36px',
+        background: '#0B1F3A',
+        color: '#FFFFFF',
+        border: 'none',
+        fontFamily: "'IBM Plex Mono', monospace",
+        fontSize: '12px',
+        letterSpacing: '0.12em',
+        textTransform: 'uppercase',
+        cursor: 'pointer',
+      }}
+    >
+      Try it now
+    </button>
+  </div>
+);
+
+const Setup = ({ onAnalyze, onBack }) => {
+  const [name, setName] = useState('SCMF Master Fund');
+  const [source, setSource] = useState('db');
+  const [dbEntity, setDbEntity] = useState('');
+  const [targetType, setTargetType] = useState('benchmark');
+  const [absoluteMode, setAbsoluteMode] = useState('fixed');
+  const [absoluteValue, setAbsoluteValue] = useState('8');
+  const [benchmark, setBenchmark] = useState('SPX Index');
+  const [customBenchmarks, setCustomBenchmarks] = useState([
+    { ticker: 'SPX Index', weight: 60 },
+    { ticker: 'LG30TRUU Index', weight: 40 },
+  ]);
+
+  const totalWeight = customBenchmarks.reduce((s, b) => s + Number(b.weight || 0), 0);
+  const canAnalyze = name && source && targetType && (targetType !== 'custom' || totalWeight === 100);
+
+  const styles = {
+    container: {
+      minHeight: '100vh',
+      background: '#FAFAF7',
+      padding: '48px 64px',
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+    },
+    header: {
+      borderBottom: '1px solid #E5E5E0',
+      paddingBottom: '24px',
+      marginBottom: '48px',
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+    },
+    title: {
+      fontFamily: "'IBM Plex Serif', Georgia, serif",
+      fontSize: '32px',
+      fontWeight: 400,
+      color: '#0B1F3A',
+      margin: 0,
+    },
+    crumb: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.15em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+      cursor: 'pointer',
+    },
+    section: {
+      marginBottom: '40px',
+      maxWidth: '720px',
+    },
+    label: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.15em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+      display: 'block',
+      marginBottom: '12px',
+    },
+    input: {
+      width: '100%',
+      padding: '10px 12px',
+      border: '1px solid #D4D4D0',
+      background: '#FFFFFF',
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+      fontSize: '14px',
+      color: '#0B1F3A',
+      outline: 'none',
+    },
+    radioGroup: {
+      display: 'flex',
+      gap: '8px',
+      marginBottom: '16px',
+    },
+    radioBtn: (active) => ({
+      padding: '10px 16px',
+      border: `1px solid ${active ? '#0B1F3A' : '#D4D4D0'}`,
+      background: active ? '#0B1F3A' : '#FFFFFF',
+      color: active ? '#FFFFFF' : '#0B1F3A',
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+      fontSize: '13px',
+      cursor: 'pointer',
+    }),
+    button: (enabled) => ({
+      padding: '14px 36px',
+      background: enabled ? '#0B1F3A' : '#D4D4D0',
+      color: '#FFFFFF',
+      border: 'none',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '12px',
+      letterSpacing: '0.12em',
+      textTransform: 'uppercase',
+      cursor: enabled ? 'pointer' : 'not-allowed',
+      marginTop: '24px',
+    }),
+    hint: {
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+      fontSize: '12px',
+      color: '#6B7280',
+      marginTop: '8px',
+      fontStyle: 'italic',
+    },
+    weightRow: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 120px 40px',
+      gap: '8px',
+      marginBottom: '8px',
+      alignItems: 'center',
+    },
+  };
+
+  return (
+    <div style={styles.container}>
+      <div style={styles.header}>
+        <h1 style={styles.title}>New Portfolio</h1>
+        <span style={styles.crumb} onClick={onBack}>← Back</span>
+      </div>
+
+      <div style={styles.section}>
+        <label style={styles.label}>Portfolio Name</label>
+        <input
+          style={styles.input}
+          value={name}
+          onChange={e => setName(e.target.value)}
+          placeholder="e.g., SCMF Master Fund"
+        />
+      </div>
+
+      <div style={styles.section}>
+        <label style={styles.label}>Returns Source</label>
+        <div style={styles.radioGroup}>
+          <button style={styles.radioBtn(source === 'upload')} onClick={() => setSource('upload')}>Upload CSV / Excel</button>
+          <button style={styles.radioBtn(source === 'db')} onClick={() => setSource('db')}>Internal Database</button>
+        </div>
+        {source === 'upload' && (
+          <div style={{ padding: '32px', border: '1px dashed #D4D4D0', background: '#FFFFFF', textAlign: 'center', color: '#6B7280', fontSize: '13px' }}>
+            Drop a .csv or .xlsx file here, or click to browse
+          </div>
+        )}
+        {source === 'db' && (
+          <>
+            <select
+              style={{ ...styles.input, cursor: 'pointer', appearance: 'none', backgroundImage: 'url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\'%3e%3cpath fill=\'%236B7280\' d=\'M6 8.5L1.5 4h9z\'/%3e%3c/svg%3e")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', paddingRight: '36px' }}
+              value={dbEntity}
+              onChange={e => setDbEntity(e.target.value)}
+            >
+              <option value="">— Select a fund —</option>
+              <optgroup label="Multi-Strategy">
+                <option value="SCMF">SCMF — Sculptor Master Fund</option>
+                <option value="SCMF_PAR">SCMF Parallel — Sculptor Master Fund Parallel</option>
+              </optgroup>
+              <optgroup label="Credit">
+                <option value="SCCO">SCCO — Sculptor Credit Opportunities</option>
+                <option value="SCCO_INTL">SCCO International — Sculptor Credit Opportunities Intl.</option>
+              </optgroup>
+              <optgroup label="Tax-Advantaged">
+                <option value="STAX">STAX — Sculptor Tax-Advantaged Fund</option>
+              </optgroup>
+              <optgroup label="Real Estate">
+                <option value="SDREIT">SDREIT — Sculptor Diversified REIT</option>
+                <option value="SRE_V">SRE V — Sculptor Real Estate Fund V</option>
+              </optgroup>
+              <optgroup label="Asset-Backed">
+                <option value="ABF">ABF — Sculptor ABF Fund</option>
+              </optgroup>
+              <optgroup label="CLO Equity">
+                <option value="CLO_EQ">CLO Equity — Sculptor CLO Equity Strategy</option>
+              </optgroup>
+            </select>
+            <div style={styles.hint}>Prototype uses sample data. In production this connects to Portfolio Insights via the portfolio group picker.</div>
+          </>
+        )}
+      </div>
+
+      <div style={styles.section}>
+        <label style={styles.label}>Return Target</label>
+        <div style={styles.radioGroup}>
+          <button style={styles.radioBtn(targetType === 'absolute')} onClick={() => setTargetType('absolute')}>Absolute</button>
+          <button style={styles.radioBtn(targetType === 'benchmark')} onClick={() => setTargetType('benchmark')}>Market Benchmark</button>
+          <button style={styles.radioBtn(targetType === 'custom')} onClick={() => setTargetType('custom')}>Custom Blend</button>
+        </div>
+
+        {targetType === 'absolute' && (
+          <div>
+            <div style={styles.radioGroup}>
+              <button style={styles.radioBtn(absoluteMode === 'fixed')} onClick={() => setAbsoluteMode('fixed')}>Fixed %</button>
+              <button style={styles.radioBtn(absoluteMode === 'spread')} onClick={() => setAbsoluteMode('spread')}>Spread over Risk-Free</button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {absoluteMode === 'spread' && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '13px' }}>RF +</span>}
+              <input
+                style={{ ...styles.input, width: '120px' }}
+                value={absoluteValue}
+                onChange={e => setAbsoluteValue(e.target.value)}
+              />
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '13px' }}>
+                {absoluteMode === 'spread' ? 'bps' : '%'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {targetType === 'benchmark' && (
+          <select
+            style={{ ...styles.input, cursor: 'pointer', appearance: 'none', backgroundImage: 'url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\'%3e%3cpath fill=\'%236B7280\' d=\'M6 8.5L1.5 4h9z\'/%3e%3c/svg%3e")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', paddingRight: '36px' }}
+            value={benchmark}
+            onChange={e => setBenchmark(e.target.value)}
+          >
+            <option value="">— Select a benchmark —</option>
+            {BENCHMARKS.map(g => (
+              <optgroup key={g.group} label={g.group}>
+                {g.items.map(item => (
+                  <option key={item.ticker} value={item.ticker}>
+                    {item.name} · {item.ticker}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
+
+        {targetType === 'custom' && (
+          <div>
+            {customBenchmarks.map((b, i) => (
+              <div key={i} style={styles.weightRow}>
+                <select
+                  style={{ ...styles.input, cursor: 'pointer', appearance: 'none', backgroundImage: 'url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\'%3e%3cpath fill=\'%236B7280\' d=\'M6 8.5L1.5 4h9z\'/%3e%3c/svg%3e")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', paddingRight: '36px' }}
+                  value={b.ticker || ''}
+                  onChange={e => {
+                    const next = [...customBenchmarks];
+                    next[i].ticker = e.target.value;
+                    setCustomBenchmarks(next);
+                  }}
+                >
+                  <option value="">— Select a benchmark —</option>
+                  {BENCHMARKS.map(g => (
+                    <optgroup key={g.group} label={g.group}>
+                      {g.items.map(item => (
+                        <option key={item.ticker} value={item.ticker}>
+                          {item.name} · {item.ticker}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <input
+                  style={{ ...styles.input, textAlign: 'right' }}
+                  type="number"
+                  value={b.weight}
+                  onChange={e => {
+                    const next = [...customBenchmarks];
+                    next[i].weight = e.target.value;
+                    setCustomBenchmarks(next);
+                  }}
+                />
+                <button
+                  onClick={() => setCustomBenchmarks(customBenchmarks.filter((_, j) => j !== i))}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#6B7280' }}
+                >×</button>
+              </div>
+            ))}
+            <button
+              onClick={() => setCustomBenchmarks([...customBenchmarks, { ticker: '', weight: 0 }])}
+              style={{
+                padding: '8px 14px',
+                border: '1px solid #D4D4D0',
+                background: '#FFFFFF',
+                fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: '11px',
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+                cursor: 'pointer',
+                marginTop: '8px',
+              }}
+            >+ Add Benchmark</button>
+            <div style={{
+              ...styles.hint,
+              color: totalWeight === 100 ? '#0B7A3B' : '#B23A3A',
+              fontWeight: 500,
+              fontStyle: 'normal',
+              fontFamily: "'IBM Plex Mono', monospace",
+              fontSize: '11px',
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+            }}>
+              Total weight: {totalWeight}% {totalWeight === 100 ? '✓' : '(must equal 100%)'}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <button
+        disabled={!canAnalyze}
+        onClick={() => canAnalyze && onAnalyze({ name, source, targetType, benchmark })}
+        style={styles.button(canAnalyze)}
+      >
+        Analyze →
+      </button>
+    </div>
+  );
+};
+
+// ---------- RETURN STATS TABLE ----------
+const StatsTable = ({ title, columns, rows, getData }) => {
+  // Track data-row index (excluding section headers) for zebra striping
+  let dataRowIdx = -1;
+
+  const styles = {
+    wrap: { marginBottom: '0' },
+    caption: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.15em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+      marginBottom: '10px',
+    },
+    table: {
+      width: '100%',
+      borderCollapse: 'collapse',
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+      fontSize: '11.5px',
+      border: '1px solid #E5E5E0',
+    },
+    th: {
+      textAlign: 'right',
+      padding: '7px 10px',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.08em',
+      textTransform: 'uppercase',
+      color: '#0B1F3A',
+      borderBottom: '1.5px solid #0B1F3A',
+      borderLeft: '1px solid #E5E5E0',
+      fontWeight: 500,
+      background: '#F5F5EF',
+    },
+    thFirst: {
+      textAlign: 'left',
+      padding: '7px 10px',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.08em',
+      textTransform: 'uppercase',
+      color: '#0B1F3A',
+      borderBottom: '1.5px solid #0B1F3A',
+      fontWeight: 500,
+      width: '280px',
+      background: '#F5F5EF',
+    },
+    sectionRow: {
+      background: '#0B1F3A',
+    },
+    sectionCell: {
+      padding: '4px 10px',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '8.5px',
+      letterSpacing: '0.2em',
+      textTransform: 'uppercase',
+      color: '#C8A052',
+      fontWeight: 500,
+    },
+    rowEven: {
+      background: '#FFFFFF',
+    },
+    rowOdd: {
+      background: '#F9F9F4',
+    },
+    tdLabel: {
+      padding: '4px 10px',
+      color: '#0B1F3A',
+      fontSize: '11.5px',
+      lineHeight: '1.2',
+    },
+    td: (v) => ({
+      padding: '4px 10px',
+      textAlign: 'right',
+      fontFamily: "'IBM Plex Mono', monospace",
+      color: v != null && typeof v === 'number' && v < 0 ? '#B23A3A' : '#0B1F3A',
+      fontVariantNumeric: 'tabular-nums',
+      fontSize: '11px',
+      borderLeft: '1px solid #F0F0EB',
+      lineHeight: '1.2',
+    }),
+  };
+
+  return (
+    <div style={styles.wrap}>
+      <div style={styles.caption}>{title}</div>
+      <table style={styles.table}>
+        <thead>
+          <tr>
+            <th style={styles.thFirst}>Metric</th>
+            {columns.map(c => <th key={c.key} style={styles.th}>{c.label}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => {
+            if (row.section) {
+              return (
+                <tr key={i} style={styles.sectionRow}>
+                  <td style={styles.sectionCell} colSpan={columns.length + 1}>{row.section}</td>
+                </tr>
+              );
+            }
+            dataRowIdx++;
+            const rowStyle = dataRowIdx % 2 === 0 ? styles.rowEven : styles.rowOdd;
+            return (
+              <tr key={i} style={rowStyle}>
+                <td style={{ ...styles.tdLabel }}>{row.label}</td>
+                {columns.map(c => {
+                  const v = getData(row.key, c.key);
+                  return <td key={c.key} style={styles.td(v)}>{row.format(v)}</td>;
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+const ReturnStatsTab = ({ portReturns, benchReturns, portfolioName, benchmarkTicker }) => {
+  const benchLabel = getBenchmarkShortName(benchmarkTicker);
+  // Precompute metrics for each column
+  const rollingWindows = [
+    { key: '1y', months: 12, label: '1Y' },
+    { key: '2y', months: 24, label: '2Y' },
+    { key: '3y', months: 36, label: '3Y' },
+    { key: '5y', months: 60, label: '5Y' },
+    { key: '7y', months: 84, label: '7Y' },
+    { key: '10y', months: 120, label: '10Y' },
+    { key: 'ltd', months: null, label: 'LTD' },
+  ];
+
+  const rollingMetrics = useMemo(() => {
+    const out = {};
+    rollingWindows.forEach(w => {
+      if (w.months === null) {
+        out[w.key] = computeMetrics(portReturns, benchReturns);
+      } else {
+        const { port, bench } = getRollingWindowData(portReturns, benchReturns, w.months);
+        out[w.key] = port.length >= w.months ? computeMetrics(port, bench) : {};
+      }
+    });
+    return out;
+  }, [portReturns, benchReturns]);
+
+  // Calendar years: current year and 6 prior
+  const currentYear = new Date().getFullYear();
+  const calendarYears = Array.from({ length: 7 }, (_, i) => currentYear - i);
+
+  const calendarMetrics = useMemo(() => {
+    const out = {};
+    calendarYears.forEach(y => {
+      const { port, bench } = getCalendarYearData(portReturns, benchReturns, y);
+      out[y] = port.length > 0 ? computeMetrics(port, bench) : {};
+    });
+    return out;
+  }, [portReturns, benchReturns]);
+
+  const tableARows = [
+    { section: 'Return' },
+    { key: 'annReturn', label: 'Annualized Return', format: fmtPct },
+    { key: 'annExcess', label: `Annualized Excess Return vs. ${benchLabel}`, format: fmtPct },
+    { key: 'annBenchReturn', label: `Annualized ${benchLabel}`, format: fmtPct },
+    { section: 'Risk' },
+    { key: 'annVol', label: 'Annualized Volatility', format: fmtPct },
+    { key: 'downsideDev', label: 'Downside Deviation', format: fmtPct },
+    { key: 'trackingError', label: `Tracking Error vs. ${benchLabel}`, format: fmtPct },
+    { key: 'volRatio', label: `Vol Ratio vs. ${benchLabel}`, format: fmtRatio },
+    { section: 'Capture' },
+    { key: 'upMonths', label: '% Up Months', format: fmtCapture },
+    { key: 'upCapture', label: `Upside Capture vs. ${benchLabel}`, format: fmtCapture },
+    { key: 'downCapture', label: `Downside Capture vs. ${benchLabel}`, format: fmtCapture },
+    { section: 'Market Sensitivity' },
+    { key: 'beta', label: `Beta vs. ${benchLabel}`, format: fmtRatio },
+    { key: 'corr', label: `Correlation vs. ${benchLabel}`, format: fmtRatio },
+    { section: 'Risk-Adjusted' },
+    { key: 'sharpe', label: 'Sharpe Ratio', format: fmtRatio },
+    { key: 'sortino', label: 'Sortino Ratio', format: fmtRatio },
+    { key: 'treynor', label: 'Treynor Ratio', format: fmtRatio },
+    { key: 'infoRatio', label: `Information Ratio vs. ${benchLabel}`, format: fmtRatio },
+  ];
+
+  const tableBRows = [
+    { section: 'Return' },
+    { key: 'annReturn', label: 'Annualized Return', format: fmtPct },
+    { key: 'annExcess', label: `Annualized Excess Return vs. ${benchLabel}`, format: fmtPct },
+    { key: 'annBenchReturn', label: `Annualized ${benchLabel}`, format: fmtPct },
+    { section: 'Risk' },
+    { key: 'annVol', label: 'Annualized Volatility', format: fmtPct },
+    { key: 'trackingError', label: `Tracking Error vs. ${benchLabel}`, format: fmtPct },
+    { key: 'volRatio', label: `Vol Ratio vs. ${benchLabel}`, format: fmtRatio },
+    { section: 'Capture' },
+    { key: 'upMonths', label: '% Up Months', format: fmtCapture },
+    { key: 'upCapture', label: `Upside Capture vs. ${benchLabel}`, format: fmtCapture },
+    { key: 'downCapture', label: `Downside Capture vs. ${benchLabel}`, format: fmtCapture },
+    { section: 'Market Sensitivity' },
+    { key: 'beta', label: `Beta vs. ${benchLabel}`, format: fmtRatio },
+    { key: 'corr', label: `Correlation vs. ${benchLabel}`, format: fmtRatio },
+    { section: 'Risk-Adjusted' },
+    { key: 'sharpe', label: 'Sharpe Ratio', format: fmtRatio },
+    { key: 'treynor', label: 'Treynor Ratio', format: fmtRatio },
+    { key: 'infoRatio', label: `Information Ratio vs. ${benchLabel}`, format: fmtRatio },
+  ];
+
+  const tableAColumns = rollingWindows.map(w => ({ key: w.key, label: w.label }));
+  const tableBColumns = calendarYears.map(y => ({ key: y, label: String(y) }));
+
+  const exportSections = [
+    {
+      title: 'Table A — Rolling Periods',
+      columns: tableAColumns,
+      rows: tableARows,
+      getData: (rowKey, colKey) => rollingMetrics[colKey]?.[rowKey],
+    },
+    {
+      title: 'Table B — Calendar Years',
+      columns: tableBColumns,
+      rows: tableBRows,
+      getData: (rowKey, colKey) => calendarMetrics[colKey]?.[rowKey],
+    },
+  ];
+
+  const exportBtnStyle = {
+    padding: '7px 14px',
+    border: '1px solid #0B1F3A',
+    background: '#FFFFFF',
+    color: '#0B1F3A',
+    fontFamily: "'IBM Plex Mono', monospace",
+    fontSize: '10px',
+    letterSpacing: '0.12em',
+    textTransform: 'uppercase',
+    cursor: 'pointer',
+    marginLeft: '8px',
+    transition: 'background 0.15s',
+  };
+
+  return (
+    <div>
+      <div style={{
+        display: 'flex',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        marginBottom: '16px',
+      }}>
+        <span style={{
+          fontFamily: "'IBM Plex Mono', monospace",
+          fontSize: '10px',
+          letterSpacing: '0.15em',
+          textTransform: 'uppercase',
+          color: '#6B7280',
+        }}>Export</span>
+        <button
+          style={exportBtnStyle}
+          onClick={() => exportCSV(portfolioName || 'Portfolio', exportSections)}
+          onMouseEnter={e => { e.currentTarget.style.background = '#0B1F3A'; e.currentTarget.style.color = '#FFFFFF'; }}
+          onMouseLeave={e => { e.currentTarget.style.background = '#FFFFFF'; e.currentTarget.style.color = '#0B1F3A'; }}
+        >
+          CSV
+        </button>
+        <button
+          style={exportBtnStyle}
+          onClick={() => exportXLSX(portfolioName || 'Portfolio', exportSections)}
+          onMouseEnter={e => { e.currentTarget.style.background = '#0B1F3A'; e.currentTarget.style.color = '#FFFFFF'; }}
+          onMouseLeave={e => { e.currentTarget.style.background = '#FFFFFF'; e.currentTarget.style.color = '#0B1F3A'; }}
+        >
+          Excel
+        </button>
+      </div>
+
+      <StatsTable
+        title="Table A — Rolling Periods"
+        columns={tableAColumns}
+        rows={tableARows}
+        getData={(rowKey, colKey) => rollingMetrics[colKey]?.[rowKey]}
+      />
+      <div style={{ height: '2px', background: '#0B1F3A', margin: '24px 0' }} />
+      <StatsTable
+        title="Table B — Calendar Years"
+        columns={tableBColumns}
+        rows={tableBRows}
+        getData={(rowKey, colKey) => calendarMetrics[colKey]?.[rowKey]}
+      />
+    </div>
+  );
+};
+
+// ---------- CHARTING TAB ----------
+const ChartingTab = ({ portReturns, benchReturns }) => {
+  const [metric, setMetric] = useState('annReturn');
+  const [window, setWindow] = useState(36);
+  const [windowInput, setWindowInput] = useState('36');
+  const [annualized, setAnnualized] = useState(true);
+  const [showBench, setShowBench] = useState(true);
+
+  // Date range: default to full series
+  const seriesStart = portReturns[0]?.date || '';
+  const seriesEnd = portReturns[portReturns.length - 1]?.date || '';
+  const [dateFrom, setDateFrom] = useState(seriesStart);
+  const [dateTo, setDateTo] = useState(seriesEnd);
+
+  const metricOptions = [
+    { key: 'annReturn', label: 'Annualized Return' },
+    { key: 'annVol', label: 'Volatility' },
+    { key: 'sharpe', label: 'Sharpe Ratio' },
+    { key: 'upCapture', label: 'Upside Capture' },
+    { key: 'downCapture', label: 'Downside Capture' },
+    { key: 'beta', label: 'Beta' },
+    { key: 'corr', label: 'Correlation' },
+    { key: 'trackingError', label: 'Tracking Error' },
+    { key: 'volRatio', label: 'Vol Ratio' },
+  ];
+
+  // Commit window input: accept 1 to 240 months, otherwise snap to nearest bound
+  const commitWindow = () => {
+    const n = parseInt(windowInput, 10);
+    if (isNaN(n) || n < 1) {
+      setWindow(12);
+      setWindowInput('12');
+    } else if (n > 240) {
+      setWindow(240);
+      setWindowInput('240');
+    } else {
+      setWindow(n);
+      setWindowInput(String(n));
+    }
+  };
+
+  const chartData = useMemo(() => {
+    const out = [];
+    for (let i = window; i <= portReturns.length; i++) {
+      const portSlice = portReturns.slice(i - window, i);
+      const benchSlice = benchReturns.slice(i - window, i);
+      const m = computeMetrics(portSlice, benchSlice);
+      const pointDate = portReturns[i - 1].date;
+
+      // Apply date range filter
+      if (dateFrom && pointDate < dateFrom) continue;
+      if (dateTo && pointDate > dateTo) continue;
+
+      out.push({
+        date: pointDate,
+        portfolio: m[metric],
+        benchmark: metric === 'annReturn' ? m.annBenchReturn :
+                   metric === 'annVol' ? (benchSlice.length >= 12 ? annualizeVol(stdev(benchSlice.map(r => r.return))) : null) :
+                   null,
+      });
+    }
+    return out;
+  }, [portReturns, benchReturns, metric, window, dateFrom, dateTo]);
+
+  const isPercent = ['annReturn', 'annVol', 'trackingError', 'upCapture', 'downCapture'].includes(metric);
+
+  const styles = {
+    controls: {
+      display: 'flex',
+      gap: '32px',
+      marginBottom: '32px',
+      padding: '20px 24px',
+      background: '#F5F5EF',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+    },
+    label: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.12em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+      marginRight: '8px',
+    },
+    select: {
+      padding: '6px 10px',
+      border: '1px solid #D4D4D0',
+      background: '#FFFFFF',
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+      fontSize: '12px',
+      color: '#0B1F3A',
+    },
+    windowBtn: (active) => ({
+      padding: '6px 12px',
+      border: `1px solid ${active ? '#0B1F3A' : '#D4D4D0'}`,
+      background: active ? '#0B1F3A' : '#FFFFFF',
+      color: active ? '#FFFFFF' : '#0B1F3A',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      cursor: 'pointer',
+      marginLeft: '4px',
+    }),
+    windowInput: {
+      width: '56px',
+      padding: '6px 8px',
+      border: '1px solid #D4D4D0',
+      background: '#FFFFFF',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      color: '#0B1F3A',
+      marginLeft: '4px',
+      textAlign: 'right',
+      outline: 'none',
+    },
+    dateInput: {
+      padding: '6px 8px',
+      border: '1px solid #D4D4D0',
+      background: '#FFFFFF',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      color: '#0B1F3A',
+      outline: 'none',
+    },
+    resetLink: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '9px',
+      letterSpacing: '0.12em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+      background: 'none',
+      border: 'none',
+      cursor: 'pointer',
+      padding: 0,
+      marginLeft: '8px',
+      textDecoration: 'underline',
+    },
+  };
+
+  const preset = (months, custom = false) => {
+    if (custom) return window === months && !['12', '24', '36', '60'].includes(String(window));
+    return window === months;
+  };
+
+  return (
+    <div>
+      <div style={styles.controls}>
+        <div>
+          <span style={styles.label}>Metric</span>
+          <select style={styles.select} value={metric} onChange={e => setMetric(e.target.value)}>
+            {metricOptions.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <span style={styles.label}>Window</span>
+          {[12, 24, 36, 60].map(w => (
+            <button
+              key={w}
+              style={styles.windowBtn(window === w)}
+              onClick={() => { setWindow(w); setWindowInput(String(w)); }}
+            >{w}M</button>
+          ))}
+          <input
+            type="number"
+            min="1"
+            max="240"
+            style={styles.windowInput}
+            value={windowInput}
+            onChange={e => setWindowInput(e.target.value)}
+            onBlur={commitWindow}
+            onKeyDown={e => { if (e.key === 'Enter') { commitWindow(); e.target.blur(); } }}
+            title="Custom window in months (1-240)"
+          />
+          <span style={{ ...styles.label, marginLeft: '4px', marginRight: 0 }}>M</span>
+        </div>
+        <div>
+          <span style={styles.label}>From</span>
+          <input
+            type="date"
+            style={styles.dateInput}
+            value={dateFrom}
+            min={seriesStart}
+            max={seriesEnd}
+            onChange={e => setDateFrom(e.target.value)}
+          />
+          <span style={{ ...styles.label, marginLeft: '12px' }}>To</span>
+          <input
+            type="date"
+            style={styles.dateInput}
+            value={dateTo}
+            min={seriesStart}
+            max={seriesEnd}
+            onChange={e => setDateTo(e.target.value)}
+          />
+          {(dateFrom !== seriesStart || dateTo !== seriesEnd) && (
+            <button
+              style={styles.resetLink}
+              onClick={() => { setDateFrom(seriesStart); setDateTo(seriesEnd); }}
+            >Reset</button>
+          )}
+        </div>
+        <div>
+          <label style={{ ...styles.label, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={showBench}
+              onChange={e => setShowBench(e.target.checked)}
+              style={{ marginRight: '6px' }}
+            />
+            Benchmark Overlay
+          </label>
+        </div>
+      </div>
+
+      <div style={{
+        background: '#FFFFFF',
+        padding: '24px',
+        border: '1px solid #E5E5E0',
+      }}>
+        <ResponsiveContainer width="100%" height={400}>
+          <LineChart data={chartData} margin={{ top: 20, right: 40, left: 40, bottom: 20 }}>
+            <CartesianGrid strokeDasharray="2 4" stroke="#E5E5E0" />
+            <XAxis
+              dataKey="date"
+              tick={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11, fill: '#6B7280' }}
+              ticks={chartData
+                .filter(d => d.date.slice(5, 7) === '01')
+                .map(d => d.date)}
+              tickFormatter={d => d.slice(0, 4)}
+              stroke="#D4D4D0"
+              interval={0}
+              minTickGap={20}
+            />
+            <YAxis
+              tick={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 10, fill: '#6B7280' }}
+              tickFormatter={v => isPercent ? `${(v * 100).toFixed(1)}%` : v.toFixed(2)}
+              stroke="#D4D4D0"
+            />
+            <Tooltip
+              contentStyle={{
+                background: '#0B1F3A',
+                border: 'none',
+                fontFamily: 'IBM Plex Mono, monospace',
+                fontSize: '11px',
+                color: '#FFFFFF',
+              }}
+              labelStyle={{ color: '#C8A052' }}
+              labelFormatter={(d) => {
+                if (!d) return '';
+                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                                'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                const year = d.slice(0, 4);
+                const monthIdx = parseInt(d.slice(5, 7), 10) - 1;
+                return `${months[monthIdx]} ${year}`;
+              }}
+              formatter={v => isPercent ? `${(v * 100).toFixed(2)}%` : v?.toFixed(3)}
+            />
+            <Legend wrapperStyle={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: '11px' }} />
+            <Line
+              type="monotone"
+              dataKey="portfolio"
+              name="Portfolio"
+              stroke="#0B1F3A"
+              strokeWidth={2}
+              dot={false}
+            />
+            {showBench && (
+              <Line
+                type="monotone"
+                dataKey="benchmark"
+                name="Benchmark"
+                stroke="#C8A052"
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                dot={false}
+              />
+            )}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+};
+
+// ---------- ANALYSIS SHELL ----------
+const Analysis = ({ portfolio, onBack }) => {
+  const [tab, setTab] = useState('stats');
+
+  const styles = {
+    container: {
+      minHeight: '100vh',
+      background: '#FAFAF7',
+      fontFamily: "'IBM Plex Sans', system-ui, sans-serif",
+    },
+    topBar: {
+      background: '#0B1F3A',
+      color: '#FFFFFF',
+      padding: '16px 64px',
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    brand: {
+      fontFamily: "'IBM Plex Serif', Georgia, serif",
+      fontSize: '20px',
+      fontWeight: 300,
+      letterSpacing: '-0.01em',
+    },
+    portMeta: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      letterSpacing: '0.1em',
+      textTransform: 'uppercase',
+      opacity: 0.7,
+    },
+    back: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '10px',
+      letterSpacing: '0.15em',
+      textTransform: 'uppercase',
+      color: '#FFFFFF',
+      opacity: 0.7,
+      cursor: 'pointer',
+      background: 'none',
+      border: 'none',
+    },
+    header: {
+      padding: '32px 64px 24px',
+      borderBottom: '1px solid #E5E5E0',
+    },
+    portTitle: {
+      fontFamily: "'IBM Plex Serif', Georgia, serif",
+      fontSize: '32px',
+      fontWeight: 400,
+      color: '#0B1F3A',
+      margin: 0,
+      marginBottom: '4px',
+    },
+    portSubtitle: {
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      letterSpacing: '0.12em',
+      textTransform: 'uppercase',
+      color: '#6B7280',
+    },
+    tabs: {
+      display: 'flex',
+      gap: '0',
+      padding: '0 64px',
+      background: '#FAFAF7',
+      borderBottom: '1px solid #E5E5E0',
+    },
+    tab: (active, disabled) => ({
+      padding: '16px 24px',
+      fontFamily: "'IBM Plex Mono', monospace",
+      fontSize: '11px',
+      letterSpacing: '0.15em',
+      textTransform: 'uppercase',
+      color: disabled ? '#C4C4BF' : active ? '#0B1F3A' : '#6B7280',
+      background: 'transparent',
+      border: 'none',
+      borderBottom: active ? '2px solid #0B1F3A' : '2px solid transparent',
+      cursor: disabled ? 'not-allowed' : 'pointer',
+      marginBottom: '-1px',
+    }),
+    content: {
+      padding: '48px 64px',
+    },
+  };
+
+  return (
+    <div style={styles.container}>
+      <div style={styles.topBar}>
+        <div style={styles.brand}>Asymetrix</div>
+        <button style={styles.back} onClick={onBack}>← New Portfolio</button>
+      </div>
+
+      <div style={styles.header}>
+        <h1 style={styles.portTitle}>{portfolio.name}</h1>
+        <div style={styles.portSubtitle}>
+          vs. {BENCHMARK_BY_TICKER[portfolio.benchmark]?.name || portfolio.benchmark || portfolio.targetType}
+          {' · '}
+          120 months · Jan 2016 — Dec 2025 · Sample data
+        </div>
+      </div>
+
+      <div style={styles.tabs}>
+        <button style={styles.tab(tab === 'stats')} onClick={() => setTab('stats')}>Return Stats</button>
+        <button style={styles.tab(tab === 'chart')} onClick={() => setTab('chart')}>Charting</button>
+        <button style={styles.tab(false, true)} disabled>Competitor Analysis</button>
+        <button style={styles.tab(false, true)} disabled>Allocator IQ</button>
+        <button style={styles.tab(false, true)} disabled>Chart AI</button>
+        <button style={styles.tab(false, true)} disabled>PME</button>
+      </div>
+
+      <div style={styles.content}>
+        {tab === 'stats' && <ReturnStatsTab portReturns={SAMPLE_PORTFOLIO} benchReturns={SAMPLE_BENCHMARK} portfolioName={portfolio.name} benchmarkTicker={portfolio.benchmark} />}
+        {tab === 'chart' && <ChartingTab portReturns={SAMPLE_PORTFOLIO} benchReturns={SAMPLE_BENCHMARK} />}
+      </div>
+    </div>
+  );
+};
+
+// ---------- ROOT APP ----------
+function App() {
+  const [screen, setScreen] = useState('landing');
+  const [portfolio, setPortfolio] = useState(null);
+
+  return (
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@300;400;500&family=IBM+Plex+Serif:wght@300;400&display=swap');
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+      `}</style>
+      {screen === 'landing' && <Landing onStart={() => setScreen('setup')} />}
+      {screen === 'setup' && (
+        <Setup
+          onAnalyze={(p) => { setPortfolio(p); setScreen('analysis'); }}
+          onBack={() => setScreen('landing')}
+        />
+      )}
+      {screen === 'analysis' && portfolio && (
+        <Analysis portfolio={portfolio} onBack={() => setScreen('setup')} />
+      )}
+    </>
+  );
+}
+
+// Mount the app
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+  </script>
+</body>
+</html>
